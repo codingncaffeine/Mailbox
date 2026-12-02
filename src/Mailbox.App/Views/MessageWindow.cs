@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -1027,12 +1028,116 @@ public sealed class MessageWindow : Window
             await new OptionsWindow(App.Themes).ShowDialog<bool>(this);
         backstage.AddAccountRequested += async (_, _) =>
             await BackstageActions.AddAccountAsync(host);
-        backstage.ActionRequested += async (_, action) =>
-            await BackstageActions.RunAsync(host, action);
+        backstage.ActionRequested += async (_, action) => await BackstageActionAsync(host, action);
         backstage.CloseRequested += (_, _) => CloseBackstage();
 
         _backstage.Content = backstage;
         _backstage.IsVisible = true;
+    }
+
+    /// <summary>
+    /// The File page's buttons, over this window. Print, Print to PDF and Save As act on the
+    /// message this window shows; what belongs to a folder or to the application goes to the
+    /// main window, which is where the folder is.
+    /// </summary>
+    /// <remarks>
+    /// This handed every action to <see cref="BackstageActions"/>, which only knows the account
+    /// and tools entries, so Print, Print List, Print to PDF, Options and the four Save As
+    /// buttons on this window's File page did nothing at all.
+    /// </remarks>
+    internal async Task BackstageActionAsync(BackstageHost host, string action)
+    {
+        switch (action)
+        {
+            case "print.message":
+                CloseBackstage();
+                if (!_body.Print())
+                {
+                    await Confirm.TellAsync(this, "Print", "This message cannot be printed: no web engine is available.");
+                }
+
+                return;
+
+            case "print.pdf":
+                CloseBackstage();
+                if (await _body.PrintToPdfAsync() == PdfSaveResult.Failed)
+                {
+                    await Confirm.TellAsync(this, "Print to PDF", "This message could not be written to PDF.");
+                }
+
+                return;
+
+            case "export.eml":
+                CloseBackstage();
+                await SaveAsEmlAsync();
+                return;
+        }
+
+        if (BackstageActions.Handles(action))
+        {
+            await BackstageActions.RunAsync(host, action);
+            return;
+        }
+
+        CloseBackstage();
+        if (MainWindow.Current is { } shell)
+        {
+            await shell.RunBackstageActionAsync(action);
+        }
+        else
+        {
+            Log.Warn($"Backstage: “{action}” needs the main window, and there is none.");
+        }
+    }
+
+    /// <summary>Save As over this window: the message's own bytes, as received.</summary>
+    private async Task SaveAsEmlAsync()
+    {
+        if (_raw is not { Length: > 0 } raw)
+        {
+            await Confirm.TellAsync(this, "Save As", "This message's stored bytes are not to hand.");
+            return;
+        }
+
+        var path = MainWindow.HarnessSavePath("eml");
+        if (path is null)
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+            {
+                Title = "Save Message As",
+                SuggestedFileName = SafeFileName(_message.Subject) + ".eml",
+                FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("Email message") { Patterns = ["*.eml"] }],
+            });
+
+            path = file?.TryGetLocalPath();
+        }
+
+        if (path is null) return;
+
+        try
+        {
+            await File.WriteAllBytesAsync(path, raw);
+            Log.Info($"Message window: saved {raw.Length} bytes to {Path.GetFileName(path)}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Message window: could not save to {path}.", ex);
+            await Confirm.TellAsync(this, "Save As", $"The message could not be saved: {ex.Message}");
+        }
+    }
+
+    private static string SafeFileName(string? subject)
+    {
+        var clean = new string([.. (subject ?? string.Empty).Where(c => !Path.GetInvalidFileNameChars().Contains(c))]).Trim();
+        if (clean.Length > 60) clean = clean[..60].Trim();
+        return clean.Length == 0 ? "message" : clean;
+    }
+
+    /// <summary>Harness only: opens File over this window and presses one of its page's buttons.</summary>
+    internal void PoseFile(string action)
+    {
+        ShowBackstage();
+        BackstageActions.PosePress(this, _backstage.Content as BackstageView, action);
     }
 
     private void CloseBackstage()

@@ -21,6 +21,10 @@ namespace Mailbox.App.Views;
 public sealed class PrintPreviewWindow : Window
 {
     private readonly Mailbox.App.Chromium.ChromiumView? _web;
+    private readonly string _title;
+    private readonly string _fileName;
+    private bool _saveOffered;
+    private bool _printPosed;
 
     public PrintPreviewWindow(ThemeService themes, string folder, IReadOnlyList<TableRow> rows)
         : this(themes, folder, RenderTable(themes, folder, rows))
@@ -65,6 +69,30 @@ public sealed class PrintPreviewWindow : Window
             themes, title, CalendarPrint.Render(kind, from, to, items, Style(themes), DateTimeOffset.Now));
     }
 
+    /// <summary>
+    /// A message that has not been sent — the compose window's draft — in the Memo style a
+    /// received message prints in. The Sent line is left empty, because it has not been.
+    /// </summary>
+    public static PrintPreviewWindow ForMessage(ThemeService themes, MimeKit.MimeMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        var subject = string.IsNullOrWhiteSpace(message.Subject) ? "Untitled" : message.Subject;
+        var header = new PrintHeader(message.From.ToString(), string.Empty, message.To.ToString(), subject)
+        {
+            Cc = message.Cc.Count > 0 ? message.Cc.ToString() : null,
+        };
+
+        var rendered = MessageRenderer.Render(message, new RenderOptions { Style = Style(themes), PrintHeader = header });
+        return new PrintPreviewWindow(themes, subject, rendered.Html);
+    }
+
+    /// <summary>
+    /// Opens the Save as PDF step as soon as the page has loaded: the compose window's Print to
+    /// PDF, which has no page of its own to lay the draft out in.
+    /// </summary>
+    public bool SaveOnLoad { get; set; }
+
     /// <summary>A note or any other small document: the same window over ready-made markup.</summary>
     public static PrintPreviewWindow ForText(ThemeService themes, string title, string text)
     {
@@ -83,6 +111,8 @@ public sealed class PrintPreviewWindow : Window
         ArgumentNullException.ThrowIfNull(html);
 
         Title = $"Print — {folder}";
+        _title = folder;
+        _fileName = FileNameOf(folder);
         Width = 820;
         Height = 720;
         CanResize = true;
@@ -102,8 +132,24 @@ public sealed class PrintPreviewWindow : Window
 
             // Said in the log, because a capture of an off-screen engine is not the place to
             // check that a preview rendered.
-            _web.LoadFinished += (_, ok) => Log.Info(
-                ok ? $"Print preview: {html.Length} characters." : "The print preview would not load.");
+            _web.LoadFinished += (_, ok) =>
+            {
+                Log.Info(ok ? $"Print preview: {html.Length} characters." : "The print preview would not load.");
+                if (ok && SaveOnLoad && !_saveOffered)
+                {
+                    _saveOffered = true;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = SaveAsync());
+                }
+
+                // Harness only: MAILBOX_PREVIEW_PRINT=1 presses this window's Print... once the
+                // page is in, so the preview's own hand-over to the print dialog can be read back.
+                if (ok && Mailbox.App.Theming.WindowCapture.IsRequested
+                       && Environment.GetEnvironmentVariable("MAILBOX_PREVIEW_PRINT") == "1" && !_printPosed)
+                {
+                    _printPosed = true;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = PrintAsync());
+                }
+            };
             root.Children.Add(_web);
 
             // The same reason the message window releases its own: a preview holds a whole
@@ -151,21 +197,29 @@ public sealed class PrintPreviewWindow : Window
         if (_web is null) return;
         if (TopLevel.GetTopLevel(this) is not { } top) return;
 
-        var file = await top.StorageProvider.SaveFilePickerAsync(new()
+        var path = MainWindow.HarnessSavePath("pdf");
+        if (path is null)
         {
-            Title = "Save list as PDF",
-            SuggestedFileName = "messages.pdf",
-            DefaultExtension = "pdf",
-        });
+            var file = await top.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = "Save as PDF",
+                SuggestedFileName = _fileName,
+                DefaultExtension = "pdf",
+            });
 
-        if (file?.TryGetLocalPath() is not { } path) return;
+            path = file?.TryGetLocalPath();
+        }
 
-        if (!await _web.PrintToPdfAsync(path)) Log.Warn("Could not write the list to PDF.");
+        if (path is null) return;
+
+        if (await _web.PrintToPdfAsync(path)) Log.Info($"Print preview: wrote “{_title}” to PDF ({new FileInfo(path).Length} bytes).");
+        else Log.Warn("Could not write the page to PDF.");
     }
 
     /// <summary>
-    /// Prints through the desktop: the list becomes a PDF and opens in the reader's own viewer,
-    /// whose Print has their printers in it. An off-screen engine has no print dialog to show.
+    /// Prints through the desktop: the page becomes a PDF and the desktop's own print dialog
+    /// opens over it, with the system's printers in it. An off-screen engine has no print
+    /// dialog of its own to show.
     /// </summary>
     private async Task PrintAsync()
     {
@@ -173,10 +227,18 @@ public sealed class PrintPreviewWindow : Window
 
         var folder = Path.Combine(Path.GetTempPath(), "mailbox-print");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, "messages.pdf");
+        var path = Path.Combine(folder, _fileName);
 
-        if (await _web.PrintToPdfAsync(path)) Mailbox.Core.Platform.DesktopOpen.Open(path);
+        if (await _web.PrintToPdfAsync(path)) await PortalPrint.PrintOrOpenAsync(this, _title, path);
         else Log.Warn("The list could not be laid out for printing.");
+    }
+
+    /// <summary>The page's title as a file name, with what a file system will not take removed.</summary>
+    private static string FileNameOf(string title)
+    {
+        var clean = new string([.. (title ?? string.Empty).Where(c => !Path.GetInvalidFileNameChars().Contains(c))]).Trim();
+        if (clean.Length > 60) clean = clean[..60].Trim();
+        return (clean.Length == 0 ? "print" : clean) + ".pdf";
     }
 
     private static void Bind(AvaloniaObject target, AvaloniaProperty property, string key)

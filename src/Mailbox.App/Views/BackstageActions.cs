@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Mailbox.Core.Diagnostics;
 using Mailbox.Core.Localization;
 using Mailbox.Store;
 
@@ -21,6 +22,42 @@ internal sealed record BackstageHost(
 
 internal static class BackstageActions
 {
+    /// <summary>
+    /// The actions <see cref="RunAsync"/> carries out itself, whichever window opened the
+    /// Backstage. Everything else on the page acts on something only a particular window has —
+    /// the selected message, the open folder — and that window has to take it first.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> Shared = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "account.settings", "account.password", "account.server",
+        "tools.emptydeleted", "tools.cleanup", "tools.archive", "tools.archivefolder", "tools.recover",
+        "import.maildir", "import.thunderbird", "import.files",
+        "update.check", "rules", "away", "about",
+    };
+
+    /// <summary>
+    /// Harness only: opens the page that holds <paramref name="action"/> on a Backstage just
+    /// shown over <paramref name="owner"/>, and clicks that page's button for it.
+    /// </summary>
+    internal static void PosePress(Window owner, BackstageView? view, string action)
+    {
+        if (view is null)
+        {
+            Log.Info($"Harness: {owner.GetType().Name} has no File page open to press “{action}” on.");
+            return;
+        }
+
+        view.Open(BackstageView.PageOf(action));
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => Log.Info(view.PressSection(action)
+                ? $"Harness: pressed “{action}” on {owner.GetType().Name}'s File page."
+                : $"Harness: {owner.GetType().Name}'s File page has no “{action}” button."),
+            Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Whether <see cref="RunAsync"/> carries out <paramref name="action"/> itself.</summary>
+    internal static bool Handles(string action) => Shared.Contains(action);
+
     /// <summary>Runs one of the Backstage's actions against whichever window opened it.</summary>
     internal static async Task RunAsync(BackstageHost host, string action)
     {
@@ -135,6 +172,13 @@ internal static class BackstageActions
                     + $"Your calendar and contacts: {Mailbox.Store.Pim.PimStore.DefaultPath()}\n"
                     + $"Your preferences: {Mailbox.Core.Settings.SettingsStore.DefaultPath()}\n\n"
                     + "Passwords are kept in the desktop's keyring and never in a file.");
+                break;
+
+            // Said, so a button that reaches nothing leaves a line behind: the File page's
+            // print buttons in the message and compose windows did nothing for months and
+            // the log had no word of it.
+            default:
+                Log.Warn($"Backstage: nothing carries out “{action}” from {host.Owner.GetType().Name}.");
                 break;
         }
     }

@@ -529,6 +529,20 @@ public class PrintStyleTests
         Assert.Contains("@media print", html, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A draft printed from the compose window has not been sent. An empty Sent row collapsed
+    /// in the memo's grid and slid every row under it up a line.
+    /// </summary>
+    [Fact]
+    public void AnUnsentDraftHasNoSentRow()
+    {
+        var draft = Document(new PrintHeader("A", string.Empty, "you@example.com", "x"));
+        Assert.DoesNotContain("Sent:", draft, StringComparison.Ordinal);
+        Assert.Contains("<dt>To:</dt><dd>you@example.com</dd>", draft, StringComparison.Ordinal);
+
+        Assert.Contains("Sent:", Document(new PrintHeader("A", "now", "you@example.com", "x")), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void CcAppearsOnlyWhenThereIsOne()
     {

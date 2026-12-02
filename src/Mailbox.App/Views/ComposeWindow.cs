@@ -390,8 +390,7 @@ public sealed partial class ComposeWindow : Window
             await new OptionsWindow(App.Themes).ShowDialog<bool>(this);
         backstage.AddAccountRequested += async (_, _) =>
             await BackstageActions.AddAccountAsync(host);
-        backstage.ActionRequested += async (_, action) =>
-            await BackstageActions.RunAsync(host, action);
+        backstage.ActionRequested += async (_, action) => await BackstageActionAsync(host, action);
         backstage.CloseRequested += (_, _) => CloseBackstage();
 
         // Exit from a message window quits the application, as the reference does. Every window
@@ -406,6 +405,51 @@ public sealed partial class ComposeWindow : Window
 
         _backstage.Content = backstage;
         _backstage.IsVisible = true;
+    }
+
+    /// <summary>
+    /// The File page's buttons, over this window. Print and Print to PDF act on the draft being
+    /// written; what belongs to a folder or to the application goes to the main window.
+    /// </summary>
+    /// <remarks>
+    /// Every action used to go to <see cref="BackstageActions"/>, which only knows the account
+    /// and tools entries, so the print buttons, Options and Save As on this page did nothing.
+    /// </remarks>
+    internal async Task BackstageActionAsync(BackstageHost host, string action)
+    {
+        if (action is "print.message" or "print.pdf")
+        {
+            CloseBackstage();
+            if (await _surface.BuildForPrintAsync() is not { } draft)
+            {
+                await Confirm.TellAsync(
+                    this, "Print",
+                    "This draft cannot be printed yet: choose an account to send it from, and check the addresses on it.");
+                return;
+            }
+
+            var preview = PrintPreviewWindow.ForMessage(App.Themes, draft);
+            preview.SaveOnLoad = action == "print.pdf";
+            preview.Show(this);
+            return;
+        }
+
+        if (BackstageActions.Handles(action))
+        {
+            await BackstageActions.RunAsync(host, action);
+            return;
+        }
+
+        CloseBackstage();
+        if (MainWindow.Current is { } shell) await shell.RunBackstageActionAsync(action);
+        else Mailbox.Core.Diagnostics.Log.Warn($"Backstage: “{action}” needs the main window, and there is none.");
+    }
+
+    /// <summary>Harness only: opens File over this window and presses one of its page's buttons.</summary>
+    internal void PoseFile(string action)
+    {
+        ShowBackstage();
+        BackstageActions.PosePress(this, _backstage.Content as BackstageView, action);
     }
 
     private void CloseBackstage()

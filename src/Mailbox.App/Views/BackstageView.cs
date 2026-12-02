@@ -648,6 +648,36 @@ public sealed class BackstageView : Border
     /// <summary>Raised by every Backstage action, with the name of what was asked for.</summary>
     public event EventHandler<string>? ActionRequested;
 
+    private readonly Dictionary<string, Button> _sectionButtons = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Harness only: clicks the section button on the open page that raises
+    /// <paramref name="action"/> — the button itself, so what is proved is that the page's
+    /// button reaches whatever the window it sits in does with it. False when the open page has
+    /// no such button.
+    /// </summary>
+    internal bool PressSection(string action)
+    {
+        if (!_sectionButtons.TryGetValue(action, out var button)
+            || TopLevel.GetTopLevel(button) is null)
+        {
+            return false;
+        }
+
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        return true;
+    }
+
+    /// <summary>The rail page whose buttons raise <paramref name="action"/>.</summary>
+    internal static string PageOf(string action) => action switch
+    {
+        _ when action.StartsWith("print.", StringComparison.Ordinal) => "print",
+        _ when action.StartsWith("export.", StringComparison.Ordinal) => "saveas",
+        _ when action.StartsWith("import.", StringComparison.Ordinal) => "openexport",
+        "away" or "rules" or "update.check" => "info",
+        _ => "account",
+    };
+
     /// <summary>
     /// A menu item with a title and a sentence beneath it, which is the shape every item in
     /// these two menus takes. Built rather than templated so both lines take their own token —
@@ -816,6 +846,7 @@ public sealed class BackstageView : Border
         else if (action is not null)
         {
             button.Click += (_, _) => ActionRequested?.Invoke(this, action);
+            _sectionButtons[action] = button;
         }
 
         Grid.SetColumn(button, 0);

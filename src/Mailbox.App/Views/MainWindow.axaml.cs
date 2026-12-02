@@ -9387,6 +9387,17 @@ public partial class MainWindow : Window
         () => { if (DataContext is ShellViewModel s) s.Refresh(); },
         CloseBackstage);
 
+    /// <summary>
+    /// The application's main window, for the windows whose File page reaches something only it
+    /// has — the open folder's list, Options, the folder and calendar exports.
+    /// </summary>
+    internal static MainWindow? Current
+        => (Avalonia.Application.Current?.ApplicationLifetime
+            as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
+
+    /// <summary>A File-page action raised in another window, carried out here.</summary>
+    internal Task RunBackstageActionAsync(string action) => BackstageActionAsync(action);
+
     private async Task BackstageActionAsync(string action)
     {
         // The exports act on what the shell is showing — the selection, the open folder — so

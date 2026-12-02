@@ -91,7 +91,13 @@ public static partial class MessageRenderer
 
         var rows = new StringBuilder("<dl class=\"memo\">");
         rows.Append(CultureInfo.InvariantCulture, $"<dt>From:</dt><dd>{Escape(header.From)}</dd>");
-        rows.Append(CultureInfo.InvariantCulture, $"<dt>Sent:</dt><dd>{Escape(header.Sent)}</dd>");
+        // Left out for a draft, which has not been sent: an empty row collapses in the memo's
+        // grid and the rows under it slide up a line, so "To" printed beside "Sent".
+        if (header.Sent.Length > 0)
+        {
+            rows.Append(CultureInfo.InvariantCulture, $"<dt>Sent:</dt><dd>{Escape(header.Sent)}</dd>");
+        }
+
         rows.Append(CultureInfo.InvariantCulture, $"<dt>To:</dt><dd>{Escape(header.To)}</dd>");
 
         if (header.Cc is { Length: > 0 } cc)

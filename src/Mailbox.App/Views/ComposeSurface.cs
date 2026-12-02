@@ -841,6 +841,26 @@ public sealed partial class ComposeSurface : UserControl
     /// </summary>
     public string BodyHtml => _body.ToHtml();
 
+    /// <summary>
+    /// The draft as it would go out, for printing it: the same builder the send and the draft
+    /// save use, so the paper shows what the recipient would get. Null when no account can send
+    /// it or an address on it does not parse yet.
+    /// </summary>
+    public async Task<MimeMessage?> BuildForPrintAsync()
+    {
+        if (SendingAccount() is not { } account) return null;
+
+        try
+        {
+            return await BuildMessageAsync(account);
+        }
+        catch (ParseException ex)
+        {
+            Log.Info($"Print: the draft has an address that does not parse ({ex.Message}).");
+            return null;
+        }
+    }
+
     /// <summary>Presses Send, for the harness.</summary>
     public void PressSend() => Invoke(ComposeCommands.Send.Id);
 

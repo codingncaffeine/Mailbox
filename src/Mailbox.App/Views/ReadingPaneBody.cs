@@ -1519,14 +1519,15 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
     };
 
     /// <summary>
-    /// Prints: the message is laid out by Chromium into a PDF, and the PDF goes to the desktop's
-    /// own viewer, whose Print is the one the reader already knows. Nothing to do when the
-    /// message is rendering as text.
+    /// Prints: the message is laid out by Chromium into a PDF, and the desktop's own print
+    /// dialog opens over it, with the printers installed on the system to choose from. Nothing
+    /// to do when the message is rendering as text.
     /// </summary>
     /// <remarks>
     /// Off screen, Chromium has no print dialog of its own to show, and Avalonia has none to
-    /// offer; a PDF handed to the desktop is the dialog the reader's system already has, with
-    /// their printers in it.
+    /// offer, so the dialog is the desktop portal's (<see cref="PortalPrint"/>). This used to
+    /// hand the PDF to the desktop's PDF viewer and leave the printing to it, which put a
+    /// document viewer where the reader expected a print dialog.
     /// </remarks>
     public bool Print()
     {
@@ -1544,8 +1545,8 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
 
         if (await web.PrintToPdfAsync(path))
         {
-            Log.Info("Printing a message through the desktop's PDF viewer.");
-            Mailbox.Core.Platform.DesktopOpen.Open(path);
+            Log.Info($"Print: the message is laid out ({new FileInfo(path).Length} bytes).");
+            await PortalPrint.PrintOrOpenAsync(TopLevel.GetTopLevel(this), _message?.Subject ?? "Message", path);
         }
         else
         {
@@ -1565,21 +1566,27 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
         if (_web is not { } web) return PdfSaveResult.Failed;
         if (TopLevel.GetTopLevel(this) is not { } top) return PdfSaveResult.Failed;
 
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var path = MainWindow.HarnessSavePath("pdf");
+        if (path is null)
         {
-            Title = "Save as PDF",
-            SuggestedFileName = Suggested(),
-            DefaultExtension = "pdf",
-        });
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save as PDF",
+                SuggestedFileName = Suggested(),
+                DefaultExtension = "pdf",
+            });
+
+            path = file?.TryGetLocalPath();
+        }
 
         // Told apart from a failure: changing your mind is not an error, and reporting it as one
         // is how "This message could not be written to PDF." used to greet a plain Cancel. The
         // four Save As exports beside this one already say nothing when their picker is dismissed.
-        if (file?.TryGetLocalPath() is not { } path) return PdfSaveResult.Cancelled;
+        if (path is null) return PdfSaveResult.Cancelled;
 
         if (await web.PrintToPdfAsync(path))
         {
-            Log.Info("Wrote a message to PDF.");
+            Log.Info($"Wrote a message to PDF ({new FileInfo(path).Length} bytes).");
             return PdfSaveResult.Saved;
         }
 

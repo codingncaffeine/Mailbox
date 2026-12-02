@@ -31,6 +31,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="$(TmdsDBusVersion)" />
     <!-- The native Wayland backend is not part of Avalonia.Desktop's platform detection; it is
          its own package (MIT, over the MIT NWayland bindings) and is selected at startup. It is
          the default on a Wayland session, because it is what speaks wp_fractional_scale_v1;

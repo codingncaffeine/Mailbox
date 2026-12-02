@@ -69,6 +69,10 @@
          Every project that takes MimeKit names the fixed one beside it, so the build never
          resolves the old one, and the build's vulnerability check stays an error. -->
     <PkcsVersion>10.0.13</PkcsVersion>
+    <!-- The D-Bus client the print portal is reached through. Avalonia's own Linux backend
+         already ships this exact build, so naming it adds no file to the package; it only makes
+         the version one we chose for code of ours that calls it. -->
+    <TmdsDBusVersion>0.94.1</TmdsDBusVersion>
   </PropertyGroup>
 
   <!-- The test project's own, kept here for the same reason. -->

@@ -69,18 +69,18 @@ msgstr ""
 msgid "City or zip code"
 msgstr ""
 
-#: src/Mailbox.App/Views/BackstageActions.cs:246
+#: src/Mailbox.App/Views/BackstageActions.cs:290
 #: src/Mailbox.App/Views/MailboxCleanupDialog.axaml.cs:112
 msgid "Permanently delete {0} item from Deleted Items?"
 msgid_plural "Permanently delete {0} items from Deleted Items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Mailbox.App/Views/BackstageActions.cs:251
+#: src/Mailbox.App/Views/BackstageActions.cs:295
 msgid "This cannot be undone, and where mail was removed from the server this is the only copy."
 msgstr ""
 
-#: src/Mailbox.App/Views/BackstageActions.cs:259
+#: src/Mailbox.App/Views/BackstageActions.cs:303
 msgid "{0} item deleted."
 msgid_plural "{0} items deleted."
 msgstr[0] ""

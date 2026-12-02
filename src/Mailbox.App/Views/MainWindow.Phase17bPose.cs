@@ -25,7 +25,9 @@ namespace Mailbox.App.Views;
 /// row; <c>openmsg</c> opens the selected message's own window; <c>msgwin:&lt;verb&gt;</c> opens
 /// that window's menus (<c>delete</c>, <c>move</c>, <c>categorize</c>, <c>followup</c>,
 /// <c>more</c>, <c>apps</c>) or presses its buttons outright (<c>deletenow</c>,
-/// <c>archive</c>); <c>hide</c> closes whatever menu is open so the next can present;
+/// <c>archive</c>), or <c>msgwin:file:&lt;action&gt;</c> opens its File page and presses that
+/// button; <c>compose:file:&lt;action&gt;</c> does the same over the newest compose window;
+/// <c>hide</c> closes whatever menu is open so the next can present;
 /// <c>wait</c> is a beat.
 /// </para>
 /// </remarks>
@@ -112,6 +114,12 @@ public partial class MainWindow
                             break;
                         }
 
+                        if (arg.StartsWith("file:", StringComparison.Ordinal))
+                        {
+                            opened.PoseFile(arg["file:".Length..]);
+                            break;
+                        }
+
                         switch (arg)
                         {
                             case "delete": opened.PressChevron(MailCommands.Delete.Id); break;
@@ -129,6 +137,18 @@ public partial class MainWindow
                                 break;
                         }
 
+                        break;
+
+                    // compose:file:<action> — the newest compose window's File page, pressed.
+                    case "compose":
+                        if (OpenedWindows.OfType<ComposeWindow>().LastOrDefault() is not { } compose)
+                        {
+                            Log.Info("Harness: menus — no compose window is open; pose run:mail.newemail first.");
+                            break;
+                        }
+
+                        if (arg.StartsWith("file:", StringComparison.Ordinal)) compose.PoseFile(arg["file:".Length..]);
+                        else Log.Info($"Harness: menus — “{arg}” is not a compose-window step.");
                         break;
 
                     case "hide":
