@@ -96,14 +96,24 @@ internal static class ShellWindowMemory
 
         // Native Wayland neither tells an application where its window is nor lets it choose;
         // there the compositor places it, as it would any new window.
+        // A place that is on none of the screens this run reports (a monitor unplugged or
+        // rearranged since) is dropped, and the window is centered instead. Manual is
+        // Avalonia's default, so it cannot tell whether a place was kept; the place itself does.
+        (int X, int Y)? placed = null;
         if (fit.Place is { } place && !WindowingBackend.IsNativeWayland(window))
         {
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.Position = new PixelPoint(place.X, place.Y);
+            placed = place;
+        }
+        else
+        {
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
 
         Log.Info($"Main window: opening at {fit.Width:0}×{fit.Height:0}"
-                 + (window.WindowStartupLocation == WindowStartupLocation.Manual ? $" at {fit.Place!.Value.X},{fit.Place.Value.Y}" : string.Empty)
+                 + (placed is { } at ? $" at {at.X},{at.Y}" : string.Empty)
+                 + (kept.Place is { } left && placed is null ? $" (kept place {left.X},{left.Y} is on no screen)" : string.Empty)
                  + (fit.Maximized ? ", maximised." : "."));
         return fit.Maximized;
     }
