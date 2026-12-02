@@ -67,6 +67,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.7.2" date="2026-12-01">
+      <description>
+        <p>Print, Print List, Print to PDF, Options and Save As on the File page of a message window or a compose window did nothing; they work now, and a draft can be printed. Print opens the desktop's own print dialog with the printers installed on the system, instead of opening the message in a PDF viewer.</p>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-11-20">
       <description>
         <p>A message's own window can be resized from every edge again; the message's body took the presses its frame needed. A message window no longer stays on top of the main window, so the main window can be brought back in front of it. The Send/Receive progress window keeps its place by the screen it was on, so adding or removing a screen, or a change of display scale, no longer sends it back to the middle of the desktop.</p>
