@@ -79,6 +79,14 @@ public sealed record ReplyDraft
     /// <summary>The same, as text with the prefix, for a plain-text reply.</summary>
     public string QuotedText { get; init; } = string.Empty;
 
+    /// <summary>
+    /// A forwarded HTML original as it arrived, to be carried beside the editor's document rather
+    /// than loaded into it — or null, when the quotation is the editor's to hold. When this is
+    /// set, <see cref="QuotedHtml"/> is still what the editor would be given if the writer asks
+    /// to change the original.
+    /// </summary>
+    public QuotedOriginal? Original { get; init; }
+
     /// <summary>What travels with the message: a forward's attachments, or the attached original.</summary>
     public IReadOnlyList<CarriedPart> Attachments { get; init; } = [];
 
@@ -157,12 +165,38 @@ public static class Reply
 
         if (options.Style == QuoteStyle.None) return draft with { Attachments = attachments };
 
+        var text = QuoteText(original, options.Style, options.Prefix);
+
         return draft with
         {
             Attachments = attachments,
             QuotedHtml = options.PlainText ? string.Empty : QuoteHtml(original),
-            QuotedText = QuoteText(original, options.Style, options.Prefix),
+            QuotedText = text,
             Style = options.Style,
+            Original = Carried(original, kind, options, text),
+        };
+    }
+
+    /// <summary>
+    /// A forward's original, when it is one the editor cannot hold: any message with an HTML body.
+    /// </summary>
+    /// <remarks>
+    /// A forward and not a reply. Forwarding passes a message on, and the person it is passed to
+    /// has never seen it, so what they are sent has to be the message. A reply quotes something
+    /// its reader already has, and is as often answered line by line inside the quotation — which
+    /// wants the quotation in the editor, where it has always been. A text-only original loads
+    /// into the editor as paragraphs with nothing lost, so it stays there too.
+    /// </remarks>
+    private static QuotedOriginal? Carried(MimeMessage original, ReplyKind kind, ReplyOptions options, string text)
+    {
+        if (kind != ReplyKind.Forward || options.PlainText) return null;
+        if (original.HtmlBody is not { Length: > 0 }) return null;
+
+        return MessageRenderer.Quote(original) with
+        {
+            Header = "<hr />" + HeaderBlock(original),
+            Text = text,
+            Indented = options.Style is QuoteStyle.IncludeIndented or QuoteStyle.Prefix,
         };
     }
 
@@ -378,8 +412,14 @@ public static class Reply
         return System.Net.WebUtility.HtmlDecode(text.ToString());
     }
 
+    /// <summary>
+    /// Text as markup, written the way the sanitizer writes text — quotation marks included — so
+    /// a header block that is stored and sanitized again on the way back reads the same both times.
+    /// </summary>
     private static string Escape(string text)
         => text.Replace("&", "&amp;", StringComparison.Ordinal)
                .Replace("<", "&lt;", StringComparison.Ordinal)
-               .Replace(">", "&gt;", StringComparison.Ordinal);
+               .Replace(">", "&gt;", StringComparison.Ordinal)
+               .Replace("\"", "&quot;", StringComparison.Ordinal)
+               .Replace("'", "&#39;", StringComparison.Ordinal);
 }

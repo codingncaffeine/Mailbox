@@ -262,6 +262,11 @@ public class ComposeEditor : RichEditor
 
     public void SelectAll() => Press(Key.A, KeyModifiers.Control);
 
+    /// <summary>The caret to the very end of the document, and back to its start — as keys, for the same reason.</summary>
+    public void MoveToEnd() => Press(Key.End, KeyModifiers.Control);
+
+    public void MoveToStart() => Press(Key.Home, KeyModifiers.Control);
+
     private void Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => base.OnKeyDown(new KeyEventArgs
     {
         Key = key,

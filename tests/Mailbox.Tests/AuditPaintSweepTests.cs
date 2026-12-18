@@ -607,6 +607,7 @@ public partial class AuditPaintSweepTests
         ["src/Mailbox.Rendering/CalendarPrint.cs"] = "the printed calendar's stylesheet — rules on paper.",
         ["src/Mailbox.Rendering/Reply.cs"] = "the quote bar in the HTML that goes out on the wire.",
         ["src/Mailbox.Editor/EmailHtml.cs"] = "the same quote bar, written by the editor.",
+        ["src/Mailbox.Rendering/QuotedOriginal.cs"] = "the same quote bar, around a forwarded original.",
         ["src/Mailbox.Protocols/OAuth/LoopbackRedirect.cs"] =
             "the landing page served to the user's browser, which is not our window.",
         ["src/Mailbox.Core/Settings/CalendarOptions.cs"] =

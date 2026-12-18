@@ -290,6 +290,12 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
             return;
         }
 
+        if (Quotation)
+        {
+            RefreshQuotation(_message);
+            return;
+        }
+
         var trust = SenderTrust.Evaluate(
             _message, FamiliarDomains(), _verified,
             reportAuthentication: App.Security.ShowAuthenticationResults,
@@ -460,6 +466,49 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
         // Last, so what it reports is the pane as it finally stands rather than part-way through
         // being built. MAILBOX_READING=dump gates it.
         LogForHarness();
+    }
+
+    /// <summary>
+    /// Whether what this pane shows is a quotation inside a message being written — a forwarded
+    /// original under the editor — rather than a message being read.
+    /// </summary>
+    /// <remarks>
+    /// Drawn through the same render, with the same rules about its pictures. What it leaves out
+    /// is everything the pane says or offers about a message as something received: whether to
+    /// trust the sender, whether it was signed, an invitation to answer, a list to leave, a
+    /// plugin's remarks. None of those is a question about a quotation, and an Accept button
+    /// under a forward would answer an invitation the writer is only passing on.
+    /// </remarks>
+    public bool Quotation { get; init; }
+
+    private void RefreshQuotation(MimeMessage quoted)
+    {
+        Carried = quoted;
+        Protected = null;
+        HeaderSubject = null;
+        HeaderFrom = null;
+        _invitation = null;
+
+        _rendered = MessageRenderer.Render(quoted, new RenderOptions
+        {
+            Style = Style(),
+            Inlined = PictureAddresses(),
+            PictureSource = Mailbox.App.Chromium.ChromiumView.Origin + "pic/",
+        });
+
+        if (_rendered.HasRemoteContent)
+        {
+            if (_policy == RemoteImagePolicy.Block) _bars.Children.Add(RemoteImageBar(_rendered));
+            else if (_rendered.BlockedImages > 0) _bars.Children.Add(MissingImagesBar(_rendered));
+        }
+
+        if (Mailbox.App.Theming.WindowCapture.IsRequested)
+        {
+            Log.Info($"Harness: quotation — {_rendered.BlockedImages} picture(s) held back, "
+                     + $"{_inlined.Count} fetched, shown by {(_web is null ? "the text fallback" : "the engine")}.");
+        }
+
+        Load(_rendered.Html);
     }
 
     /// <summary>

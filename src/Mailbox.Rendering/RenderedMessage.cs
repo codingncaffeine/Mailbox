@@ -129,6 +129,19 @@ public sealed record RenderOptions
     public bool Fragment { get; init; }
 
     /// <summary>
+    /// The message is being quoted into one that will be sent, rather than drawn.
+    /// </summary>
+    /// <remarks>
+    /// Everything that could act is still removed. What changes is what happens to a reference:
+    /// a remote picture keeps its address, a <c>cid:</c> picture keeps its reference and its part
+    /// is reported so it can travel too, the stylesheets are handed back apart from the markup,
+    /// and what the <c>body</c> tag said is kept on a block around the lot. A document made this
+    /// way still holds remote addresses, so it is never handed to the reading engine as it is —
+    /// it goes through an ordinary render first, like any other message.
+    /// </remarks>
+    public bool ForSending { get; init; }
+
+    /// <summary>
     /// Leave every link inert: the anchor keeps its text and loses its destination.
     /// </summary>
     /// <remarks>

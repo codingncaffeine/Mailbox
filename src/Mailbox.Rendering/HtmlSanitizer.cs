@@ -92,7 +92,21 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
     private int _skipDepth;
     private bool _inStyle;
 
+    /// <summary>The stylesheets of a message being quoted for sending, in the order it wrote them.</summary>
+    private readonly List<string> _stylesheets = [];
+
+    /// <summary>The parts a message being quoted for sending draws by <c>cid:</c>, each once.</summary>
+    private readonly List<MimePart> _referenced = [];
+
+    /// <summary>Whether the quoted message's <c>body</c> was written as a block that is still open.</summary>
+    private bool _bodyOpen;
+    private bool _bodySeen;
+
     internal IReadOnlyList<BlockedResource> Blocked => _blocked;
+
+    internal IReadOnlyList<string> Stylesheets => _stylesheets;
+
+    internal IReadOnlyList<MimePart> Referenced => _referenced;
 
     internal string Sanitize(string html)
     {
@@ -124,6 +138,8 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         // browser does with one too. Without this the sheet — and every host it named — was
         // dropped on the floor and the tracker report said the message asked for nothing.
         if (_inStyle) CloseStyle();
+
+        if (_bodyOpen) _out.Append("</div>");
 
         return _out.ToString();
     }
@@ -224,7 +240,11 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         // survive — title, meta, link, base, script — is named above and dropped on its own
         // merits, and the one thing worth keeping is the stylesheet, which is where most real
         // mail keeps its styling.
-        if (name is "html" or "head" or "body") return;
+        if (name is "html" or "head" or "body")
+        {
+            if (options.ForSending && name is "body" && !tag.IsEndTag) BodyAsBlock(tag);
+            return;
+        }
 
         if (tag.IsEndTag)
         {
@@ -236,6 +256,67 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         foreach (var attribute in tag.Attributes) Attribute(name, attribute);
         _out.Append(tag.IsEmptyElement ? " />" : ">");
     }
+
+    /// <summary>
+    /// A quoted message's <c>body</c>, written as a block holding what the tag itself said.
+    /// </summary>
+    /// <remarks>
+    /// A message that paints its page from the body tag — a background color, a text color, a
+    /// font — loses all three when the tag is dropped, and a quotation sits inside another
+    /// message's body, so the tag cannot be kept. A block around the quotation carries them
+    /// instead. Only the first one counts, as in a browser, and it is closed where the walk ends
+    /// rather than at the end tag: mail closes its body early, late, twice or never.
+    /// </remarks>
+    private void BodyAsBlock(HtmlTagToken tag)
+    {
+        if (_bodySeen) return;
+        _bodySeen = true;
+
+        var css = new StringBuilder();
+
+        foreach (var attribute in tag.Attributes)
+        {
+            var value = (attribute.Value ?? string.Empty).Trim();
+            if (value.Length == 0) continue;
+
+            if (string.Equals(attribute.Name, "bgcolor", StringComparison.OrdinalIgnoreCase) && IsColor(value))
+            {
+                css.Append("background-color:").Append(value).Append(';');
+            }
+            else if (string.Equals(attribute.Name, "text", StringComparison.OrdinalIgnoreCase) && IsColor(value))
+            {
+                css.Append("color:").Append(value).Append(';');
+            }
+        }
+
+        // The style attribute last, so what it says outranks the presentational attributes — the
+        // order a browser gives them.
+        foreach (var attribute in tag.Attributes)
+        {
+            if (!string.Equals(attribute.Name, "style", StringComparison.OrdinalIgnoreCase)) continue;
+
+            var scrubbed = CssScrubber.Scrub(
+                attribute.Value ?? string.Empty, url => Resolve(url, BlockedResourceKind.Style), options.Isolated);
+            if (scrubbed.Trim().Length > 0) css.Append(scrubbed);
+        }
+
+        // And its class, which a message's own stylesheet may select the body by: a rule
+        // written for ".body td" finds nothing once the element that carried the name is gone.
+        var named = tag.Attributes
+            .FirstOrDefault(a => string.Equals(a.Name, "class", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+
+        if (css.Length == 0 && named is not { Length: > 0 }) return;
+
+        _out.Append("<div");
+        if (named is { Length: > 0 }) Write("class", named);
+        if (css.Length > 0) Write("style", css.ToString());
+        _out.Append('>');
+        _bodyOpen = true;
+    }
+
+    /// <summary>A color as an attribute writes one: a name, or a hash and hexadecimal digits.</summary>
+    private static bool IsColor(string value)
+        => value.Length <= 32 && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '#');
 
     /// <summary>
     /// Whether this tag opens the <c>div</c> RFC 9788 §4.5.3.3 names.
@@ -273,6 +354,14 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         var css = CssScrubber.Scrub(_style.ToString(), url => Resolve(url, BlockedResourceKind.Style), options.Isolated);
         if (css.Trim().Length == 0) return;
 
+        // A message being quoted for sending keeps its sheets apart from its markup: they go in
+        // the head of the message that quotes it, the one place every large client reads one.
+        if (options.ForSending)
+        {
+            _stylesheets.Add(css);
+            return;
+        }
+
         // Written back as a stylesheet rather than folded into the elements: keeping the
         // cascade is the whole reason for not dropping it.
         _out.Append("<style>").Append(css).Append("</style>");
@@ -304,6 +393,10 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
             if (options.DisableLinks) return;
 
             Write("href", value);
+
+            // A quotation going out says where the link goes and nothing about how to open it:
+            // that is the reading client's business.
+            if (options.ForSending) return;
 
             // Opened outside the pane, which the navigation policy enforces; the attributes
             // say so as well, for an engine that honours them.
@@ -351,10 +444,22 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         // `<img src="cid:agenda.pdf">` inlines the attachment.
         if (resources.Resolve(trimmed) is { } part)
         {
-            return part.ContentType?.MediaType is { } media
-                   && media.Equals("image", StringComparison.OrdinalIgnoreCase)
-                ? ResourceMap.DataUri(part, options.MaxInlineBytes)
-                : null;
+            if (part.ContentType?.MediaType is not { } media
+                || !media.Equals("image", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            // Going out again, the picture travels as the part it arrived as and the markup keeps
+            // pointing at it — which needs the part to have an id to be pointed at by. One that
+            // was only ever found by its file name goes inline instead.
+            if (options.ForSending && part.ContentId is { Length: > 0 } id)
+            {
+                if (!_referenced.Any(known => ReferenceEquals(known, part))) _referenced.Add(part);
+                return "cid:" + id.Trim().TrimStart('<').TrimEnd('>').Trim();
+            }
+
+            return ResourceMap.DataUri(part, options.MaxInlineBytes);
         }
 
         // Already inline. Images only: a data: URI naming any other type is a document, and a
@@ -365,6 +470,14 @@ internal sealed class HtmlSanitizer(ResourceMap resources, RenderOptions options
         }
 
         if (!UrlSafety.IsRemote(trimmed)) return null;
+
+        // A quotation going out names its pictures where the original did: whether they load is
+        // for whoever receives it to decide, in their own client, as it was for this reader. A
+        // protocol-relative address is given the scheme mail has no page to take one from.
+        if (options.ForSending)
+        {
+            return trimmed.StartsWith("//", StringComparison.Ordinal) ? "https:" + trimmed : trimmed;
+        }
 
         // Fetched already, by the application rather than by the engine.
         if (options.Inlined.TryGetValue(trimmed, out var inlined)) return inlined;

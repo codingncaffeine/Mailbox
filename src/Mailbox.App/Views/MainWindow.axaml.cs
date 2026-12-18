@@ -6582,6 +6582,12 @@ public partial class MainWindow : Window
         // send below, so what they did is what goes on the wire.
         PoseInlineComposeEditor();
 
+        // A forwarded original's own buttons — MAILBOX_COMPOSE_ORIGINAL — on the same grounds.
+        if (Environment.GetEnvironmentVariable("MAILBOX_COMPOSE_ORIGINAL") is { Length: > 0 } posedOriginal)
+        {
+            Dispatcher.UIThread.Post(() => _ = surface.PoseOriginalAsync(posedOriginal), DispatcherPriority.Background);
+        }
+
         // The harness sends the inline reply too, so its wire form — the threading headers most
         // of all — can be read back out of the outbox exactly as the windowed reply's is.
         if (Environment.GetEnvironmentVariable("MAILBOX_COMPOSE_QUEUE") is { Length: > 0 })

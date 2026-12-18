@@ -61,6 +61,41 @@ public static partial class MessageRenderer
     }
 
     /// <summary>
+    /// A message's HTML body as it is quoted into a message that will be sent.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="RenderOptions.ForSending"/>. The header block, the text half and whether the
+    /// quotation is indented are the caller's to add — they depend on what is being done with the
+    /// original, and this only knows what the original is.
+    /// </remarks>
+    public static QuotedOriginal Quote(MimeMessage original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+
+        return Quote(original.HtmlBody ?? string.Empty, original) with { From = original.From };
+    }
+
+    /// <summary>
+    /// The same for markup already taken out of a message — a stored draft's quotation, read back.
+    /// </summary>
+    /// <param name="html">The quotation, and any stylesheets it came with.</param>
+    /// <param name="carrier">The message whose parts its <c>cid:</c> references name.</param>
+    public static QuotedOriginal Quote(string html, MimeMessage carrier)
+    {
+        ArgumentNullException.ThrowIfNull(carrier);
+
+        var sanitizer = new HtmlSanitizer(ResourceMap.From(carrier), new RenderOptions { ForSending = true });
+        var body = sanitizer.Sanitize(html ?? string.Empty);
+
+        return new QuotedOriginal
+        {
+            Html = body,
+            Stylesheets = [.. sanitizer.Stylesheets],
+            Parts = [.. sanitizer.Referenced],
+        };
+    }
+
+    /// <summary>
     /// A plain-text body as markup: escaped, kept as written, with its links made clickable.
     /// </summary>
     /// <remarks>

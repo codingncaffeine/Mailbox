@@ -596,8 +596,22 @@ public sealed partial class ComposeSurface : UserControl
         // renderer already turns cid: into data: for the reading pane, and this is our own
         // conservative markup, so what it lets through is everything that was there.
         _body.Clear();
+        DropOriginal();
 
-        if (message.HtmlBody is { Length: > 0 })
+        if (message.HtmlBody is { Length: > 0 } stored && EmailHtml.Split(stored) is { } split)
+        {
+            // A message saved with a forwarded original after it comes back as the two things it
+            // was written from: the composed part into the editor, the original beside it again.
+            // Loading the whole of it into the editor is what a forward used to do, and a draft
+            // that was right when it was saved must not come back flattened.
+            _body.LoadHtml(Mailbox.Rendering.MessageRenderer.RenderHtml(split.Composed, message).Html);
+
+            ShowOriginal(Mailbox.Rendering.MessageRenderer.Quote(split.Trailing, message) with
+            {
+                Text = EmailHtml.TextAfter(message.TextBody ?? string.Empty, _body.GetPlainText()),
+            });
+        }
+        else if (message.HtmlBody is { Length: > 0 })
         {
             _body.LoadHtml(Mailbox.Rendering.MessageRenderer.Render(message).Html);
         }
@@ -661,17 +675,23 @@ public sealed partial class ComposeSurface : UserControl
         var html = new StringBuilder("<p>&nbsp;</p><p>&nbsp;</p>");
         if (signature is { IsEmpty: false }) html.Append(signature.Html);
 
+        // A forwarded original the editor cannot hold stays out of it: it is shown under the
+        // editor and sent as it arrived. See QuotedOriginal.
+        var carried = _plainText ? null : draft.Original;
+
         if (_plainText || draft.QuotedHtml.Length == 0)
         {
             html.Append(SignatureEditor.AsHtml(draft.QuotedText));
         }
-        else
+        else if (carried is null)
         {
             html.Append(draft.QuotedHtml);
         }
 
         _body.LoadHtml(html.ToString());
         _dirty = false;
+
+        if (carried is not null) ShowOriginal(carried);
 
         // Which blocks are the signature's, so the From menu can swap it for another account's:
         // everything between the two blank lines and the quote. Counted by parsing the signature
@@ -987,7 +1007,7 @@ public sealed partial class ComposeSurface : UserControl
 
         var bodyHost = new Border
         {
-            Child = body,
+            Child = WithOriginal(body),
             Padding = new Thickness(BodyGutter, 0, BodyGutter, 0),
         };
         Bind(bodyHost, Border.BackgroundProperty, "compose.header.background.brush");
@@ -1730,6 +1750,10 @@ public sealed partial class ComposeSurface : UserControl
             // The document keeps its formatting on screen; what changes is what leaves. Saying
             // so matters, because a writer who bolded a word and sees it still bold would
             // otherwise assume it is going out that way.
+            // A plain-text message has no markup to carry an original in, so the original joins
+            // the document, where its words go out with the rest.
+            EditOriginal();
+
             _plainText = true;
             UseFont(App.Stationery.Get(StationeryUse.PlainText));
             ApplyAutocorrect();
@@ -3085,6 +3109,15 @@ public sealed partial class ComposeSurface : UserControl
             TextBody = _body.GetPlainText().Replace("\uFFFC", string.Empty, StringComparison.Ordinal),
         };
 
+        // A forwarded original carried beside the document: its words under the composed ones in
+        // the text half, its own markup after the composed markup in the other.
+        var original = _plainText ? null : _original;
+
+        if (original is { Text.Length: > 0 })
+        {
+            builder.TextBody = builder.TextBody.TrimEnd('\r', '\n', ' ') + Environment.NewLine + original.Text;
+        }
+
         // Ours, not the editor's: the design's wire/render split and the narrow set of elements mail
         // clients actually render. See Mailbox.Editor.EmailHtml for why that is the half worth
         // keeping in-house. Unless this message is going as plain text, in which case the text
@@ -3095,6 +3128,8 @@ public sealed partial class ComposeSurface : UserControl
             BaseFontPoints = _font.Points,
             BaseColour = _font.Colour,
             RequestedFamily = _editorCommands.RequestedFamily,
+            Trailing = original?.Markup(OriginalHeaderStyle(withColor: true)),
+            TrailingStylesheets = original?.Stylesheets ?? [],
 
             // An image the writer put in the body becomes a related part and a cid: reference,
             // which is how mail carries one. Several large clients drop a data: image outright.
@@ -3108,6 +3143,14 @@ public sealed partial class ComposeSurface : UserControl
                 return $"cid:{part.ContentId}";
             },
         });
+
+        // The pictures the original draws from its own parts travel as those parts, under the
+        // ids its markup already names. One that is also going as an attachment is in the
+        // message once, and the reference finds it there.
+        foreach (var part in original?.Parts ?? [])
+        {
+            if (!_carried.Any(carried => ReferenceEquals(carried.Entity, part))) builder.LinkedResources.Add(part);
+        }
 
         foreach (var file in _attachments)
         {

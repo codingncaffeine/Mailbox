@@ -61,7 +61,26 @@ public sealed record EmailHtmlOptions
     /// The picker knows exactly what was asked for, so it hands that knowledge in.
     /// </remarks>
     public Func<string, string?>? RequestedFamily { get; init; }
+
+    /// <summary>
+    /// Markup that follows the composed message exactly as given — a forwarded original — or null.
+    /// </summary>
+    /// <remarks>
+    /// Not the document's and not written by this class: the document model cannot hold a
+    /// message somebody else laid out, so one that is being passed on travels beside it. With
+    /// this set the face and size move off the body and on to a block around the composed part
+    /// alone, so they describe what the writer wrote and leave the original looking like itself.
+    /// </remarks>
+    public string? Trailing { get; init; }
+
+    /// <summary>The stylesheets <see cref="Trailing"/> came with, for the head.</summary>
+    public IReadOnlyList<string> TrailingStylesheets { get; init; } = [];
 }
+
+/// <summary>A stored message taken back apart into what was composed and what was carried after it.</summary>
+/// <param name="Composed">The composed message's own markup.</param>
+/// <param name="Trailing">The stylesheets and the markup that followed it.</param>
+public sealed record SplitEmailHtml(string Composed, string Trailing);
 
 /// <summary>
 /// Turns a composed document into the HTML that leaves the machine.
@@ -140,8 +159,59 @@ public static class EmailHtml
 
         if (options.Fragment) return body;
 
-        // The face and size the message was written in, said once. A message that says nothing
-        // renders at whatever the reading client defaults to, which is not what the writer saw.
+        var style = BaseStyle(options) is { Length: > 0 } stated ? $" style=\"{stated}\"" : string.Empty;
+
+        if (options.Trailing is { } trailing)
+        {
+            // In the head, where every large client reads a stylesheet, rather than beside the
+            // markup they style, where several read none. A sheet cannot end its own element:
+            // the one sequence that would is taken out.
+            var sheets = string.Concat(options.TrailingStylesheets.Select(sheet =>
+                $"<style>{sheet.Replace("</", "<\\/", StringComparison.Ordinal)}</style>\n"));
+
+            return $"""
+                    <html>
+                    <head><meta charset="utf-8">
+                    {sheets}</head>
+                    <body>
+                    <div{style}>
+                    {body}</div>
+                    {TrailingMark}
+                    {trailing}
+                    </body>
+                    </html>
+                    """;
+        }
+
+        return $"""
+                <html>
+                <head><meta charset="utf-8"></head>
+                <body{style}>
+                {body}</body>
+                </html>
+                """;
+    }
+
+    /// <summary>
+    /// What stands between the composed message and what was carried after it.
+    /// </summary>
+    /// <remarks>
+    /// A comment, which no client draws. It is what lets a stored draft be opened again as the
+    /// two things it was written from, rather than as one document the editor then flattens.
+    /// </remarks>
+    public const string TrailingMark = "<!--original-message-->";
+
+    /// <summary>
+    /// The face, size and color a message is written in, as the CSS that states them.
+    /// </summary>
+    /// <remarks>
+    /// Said once. A message that says nothing renders at whatever the reading client defaults to,
+    /// which is not what the writer saw.
+    /// </remarks>
+    public static string BaseStyle(EmailHtmlOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
         var baseStyle = new List<string>();
 
         if (options.BaseFontFamily is { Length: > 0 } face)
@@ -159,15 +229,76 @@ public static class EmailHtml
             baseStyle.Add($"color:{colour}");
         }
 
-        var style = baseStyle.Count > 0 ? $" style=\"{string.Join(';', baseStyle)}\"" : string.Empty;
+        return string.Join(';', baseStyle);
+    }
 
-        return $"""
-                <html>
-                <head><meta charset="utf-8"></head>
-                <body{style}>
-                {body}</body>
-                </html>
-                """;
+    /// <summary>
+    /// Takes a message this class wrote with <see cref="EmailHtmlOptions.Trailing"/> back apart,
+    /// or null for any other message.
+    /// </summary>
+    /// <remarks>
+    /// By the skeleton <see cref="Serialize"/> writes and nothing cleverer: the mark, the block
+    /// before it, the head above. Anything that does not have exactly that shape is not split,
+    /// and is then loaded the way every other stored message is. What comes back is still
+    /// somebody else's markup and is sanitized again by whoever uses it.
+    /// </remarks>
+    public static SplitEmailHtml? Split(string html)
+    {
+        if (string.IsNullOrEmpty(html)) return null;
+
+        var mark = html.IndexOf(TrailingMark, StringComparison.Ordinal);
+        if (mark < 0) return null;
+
+        var bodyTag = html.IndexOf("<body>", StringComparison.Ordinal);
+        var bodyEnd = html.LastIndexOf("</body>", StringComparison.Ordinal);
+        if (bodyTag < 0 || bodyTag > mark || bodyEnd < mark) return null;
+
+        // The block around the composed part: its opening tag ends at the first '>' after the
+        // body's, and it closes at the last "</div>" before the mark.
+        var blockOpen = html.IndexOf("<div", bodyTag, StringComparison.Ordinal);
+        var blockClose = html.LastIndexOf("</div>", mark, StringComparison.Ordinal);
+        if (blockOpen < 0 || blockOpen > mark || blockClose < blockOpen) return null;
+
+        var composedFrom = html.IndexOf('>', blockOpen) + 1;
+        if (composedFrom <= 0 || composedFrom > blockClose) return null;
+
+        var headFrom = html.IndexOf("<head>", StringComparison.Ordinal);
+        var headTo = html.IndexOf("</head>", StringComparison.Ordinal);
+        var head = headFrom >= 0 && headTo > headFrom && headTo < bodyTag
+            ? html[(headFrom + "<head>".Length)..headTo]
+            : string.Empty;
+
+        return new SplitEmailHtml(
+            html[composedFrom..blockClose],
+            head + html[(mark + TrailingMark.Length)..bodyEnd]);
+    }
+
+    /// <summary>
+    /// What a stored message's text half holds after the composed words: the original's text.
+    /// </summary>
+    /// <remarks>
+    /// The text half was written as the composed text and then the original's, and the composed
+    /// text has since been through storage and the editor, which agree about its words and not
+    /// about its white space. So the two are walked together ignoring white space, and what is
+    /// left of the stored text when the composed text runs out is the original's. A walk that
+    /// meets a difference gives back nothing — a text half without the quotation is a smaller
+    /// loss than one with half of the writer's words in it twice.
+    /// </remarks>
+    public static string TextAfter(string stored, string composed)
+    {
+        var at = 0;
+
+        foreach (var c in composed)
+        {
+            if (char.IsWhiteSpace(c) || c == '\uFFFC') continue;
+
+            while (at < stored.Length && char.IsWhiteSpace(stored[at])) at++;
+            if (at >= stored.Length || stored[at] != c) return string.Empty;
+            at++;
+        }
+
+        var rest = stored[at..];
+        return string.IsNullOrWhiteSpace(rest) ? string.Empty : Environment.NewLine + Environment.NewLine + rest.TrimStart();
     }
 
     // ---- Blocks ---------------------------------------------------------------------------
