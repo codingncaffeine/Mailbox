@@ -6582,7 +6582,7 @@ public partial class MainWindow : Window
         // send below, so what they did is what goes on the wire.
         PoseInlineComposeEditor();
 
-        // A forwarded original's own buttons — MAILBOX_COMPOSE_ORIGINAL — on the same grounds.
+        // A carried original's own buttons — MAILBOX_COMPOSE_ORIGINAL — on the same grounds.
         if (Environment.GetEnvironmentVariable("MAILBOX_COMPOSE_ORIGINAL") is { Length: > 0 } posedOriginal)
         {
             Dispatcher.UIThread.Post(() => _ = surface.PoseOriginalAsync(posedOriginal), DispatcherPriority.Background);

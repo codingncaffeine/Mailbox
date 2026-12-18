@@ -7,8 +7,8 @@ using AvaloniaRichEditor.Documents;
 namespace Mailbox.HeadlessTests;
 
 /// <summary>
-/// The compose surface's half of forwarding an HTML message: the original is carried beside the
-/// editor's document, not loaded into it.
+/// The compose surface's half of forwarding or answering an HTML message: the original is
+/// carried beside the editor's document, not loaded into it.
 /// </summary>
 /// <remarks>
 /// The editor is where the fault was. Everything about the original that its document cannot
@@ -55,14 +55,32 @@ public class ForwardComposeTests
         Assert.DoesNotContain("From:", text, StringComparison.Ordinal);
     }
 
-    /// <summary>A reply is the control: its quotation is the editor's, as it always was.</summary>
+    /// <summary>A reply to the same message carries it the same way.</summary>
     [Fact]
-    public void AReplysQuotationIsStillInTheDocument()
+    public void ARepliedToHtmlOriginalIsCarriedBesideTheDocument()
     {
         var (carried, text) = HeadlessApp.OnUiThread(() =>
         {
             var surface = new ComposeSurface(Mailbox.App.App.Commands, null);
             surface.Prefill(Reply.Build(Original(), ReplyKind.Reply, new ReplyOptions()), ReplyKind.Reply);
+            return (surface.CarriesOriginal, surface.BodyText);
+        });
+
+        Assert.True(carried);
+        Assert.DoesNotContain("Holiday schedule", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The control: a text-only original loses nothing in the editor, so that is where it is quoted.</summary>
+    [Fact]
+    public void ATextOnlyOriginalIsStillQuotedInTheDocument()
+    {
+        var (carried, text) = HeadlessApp.OnUiThread(() =>
+        {
+            var original = new MimeMessage { Subject = "Note", Body = new TextPart("plain") { Text = "Holiday schedule" } };
+            original.From.Add(MailboxAddress.Parse("works@example.org"));
+
+            var surface = new ComposeSurface(Mailbox.App.App.Commands, null);
+            surface.Prefill(Reply.Build(original, ReplyKind.Reply, new ReplyOptions()), ReplyKind.Reply);
             return (surface.CarriesOriginal, surface.BodyText);
         });
 

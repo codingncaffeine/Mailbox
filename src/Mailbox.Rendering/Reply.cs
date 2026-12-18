@@ -80,7 +80,7 @@ public sealed record ReplyDraft
     public string QuotedText { get; init; } = string.Empty;
 
     /// <summary>
-    /// A forwarded HTML original as it arrived, to be carried beside the editor's document rather
+    /// An HTML original as it arrived, to be carried beside the editor's document rather
     /// than loaded into it — or null, when the quotation is the editor's to hold. When this is
     /// set, <see cref="QuotedHtml"/> is still what the editor would be given if the writer asks
     /// to change the original.
@@ -173,23 +173,23 @@ public static class Reply
             QuotedHtml = options.PlainText ? string.Empty : QuoteHtml(original),
             QuotedText = text,
             Style = options.Style,
-            Original = Carried(original, kind, options, text),
+            Original = Carried(original, options, text),
         };
     }
 
     /// <summary>
-    /// A forward's original, when it is one the editor cannot hold: any message with an HTML body.
+    /// The original, when it is one the editor cannot hold: any message with an HTML body.
     /// </summary>
     /// <remarks>
-    /// A forward and not a reply. Forwarding passes a message on, and the person it is passed to
-    /// has never seen it, so what they are sent has to be the message. A reply quotes something
-    /// its reader already has, and is as often answered line by line inside the quotation — which
-    /// wants the quotation in the editor, where it has always been. A text-only original loads
-    /// into the editor as paragraphs with nothing lost, so it stays there too.
+    /// A reply as much as a forward. A quotation that comes back as bordered grids with its
+    /// pictures gone is the same fault under either button, and every mail client quotes the
+    /// message as it looked. What a reply gives up is typing between the quoted lines without
+    /// asking first — the compose window's Edit Original is the asking. A text-only original
+    /// loads into the editor as paragraphs with nothing lost, so it stays there, editable.
     /// </remarks>
-    private static QuotedOriginal? Carried(MimeMessage original, ReplyKind kind, ReplyOptions options, string text)
+    private static QuotedOriginal? Carried(MimeMessage original, ReplyOptions options, string text)
     {
-        if (kind != ReplyKind.Forward || options.PlainText) return null;
+        if (options.PlainText) return null;
         if (original.HtmlBody is not { Length: > 0 }) return null;
 
         return MessageRenderer.Quote(original) with

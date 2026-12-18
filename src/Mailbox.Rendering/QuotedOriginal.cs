@@ -4,15 +4,15 @@ using MimeKit;
 namespace Mailbox.Rendering;
 
 /// <summary>
-/// A forwarded message's original, kept as the markup it arrived in.
+/// The original of a reply or a forward, kept as the markup it arrived in.
 /// </summary>
 /// <remarks>
 /// The compose editor holds paragraphs, runs, simple tables and pictures, which is what a person
 /// writes. It is not what arrives: a newsletter is sixty nested layout tables, three stylesheets
 /// and a dozen pictures by address, and loading that into the editor to quote it turned every
 /// layout table into a bordered grid, dropped every picture and lost every rule — on the screen
-/// and, worse, in what was then sent on. So a forwarded original does not go through the editor
-/// at all. It is sanitized once, for sending, and carried beside the document: shown under the
+/// and, worse, in what was then sent. So an HTML original does not go through the editor at
+/// all. It is sanitized once, for sending, and carried beside the document: shown under the
 /// editor by the engine that showed it in the reading pane, and written out after the composed
 /// message as it stands.
 /// </remarks>
@@ -38,6 +38,31 @@ public sealed record QuotedOriginal
 
     /// <summary>Who wrote the original, for the reader's own decision about that sender's pictures.</summary>
     public InternetAddressList From { get; init; } = [];
+
+    /// <summary>
+    /// Who a stored quotation says it is from: the address in the header block this class wrote.
+    /// </summary>
+    /// <remarks>
+    /// A draft opened again has the quotation's markup and nothing else of the original, and the
+    /// reader's rule about a sender's pictures needs the sender. The header block is ours, so its
+    /// From line is read back by the shape it was written in; markup with no such line names
+    /// nobody, and the pictures then wait to be asked for.
+    /// </remarks>
+    public static InternetAddressList SenderIn(string markup)
+    {
+        const string label = "<b>From:</b> ";
+
+        var at = (markup ?? string.Empty).IndexOf(label, StringComparison.Ordinal);
+        if (at < 0) return [];
+
+        var from = at + label.Length;
+        var to = markup!.IndexOf("<br", from, StringComparison.Ordinal);
+        if (to < 0) return [];
+
+        return InternetAddressList.TryParse(System.Net.WebUtility.HtmlDecode(markup[from..to]), out var parsed)
+            ? parsed
+            : [];
+    }
 
     /// <summary>
     /// The markup that follows the composed message: the header block in the writer's own font,

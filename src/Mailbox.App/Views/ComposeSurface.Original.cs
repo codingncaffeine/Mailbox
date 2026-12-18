@@ -12,7 +12,7 @@ using AvaloniaRichEditor.Documents;
 namespace Mailbox.App.Views;
 
 /// <summary>
-/// A forwarded original, carried beside the document instead of inside it.
+/// The original of a reply or a forward, carried beside the document instead of inside it.
 /// </summary>
 /// <remarks>
 /// See <see cref="QuotedOriginal"/> for why. What is here is the half the writer sees: the
@@ -32,7 +32,7 @@ public sealed partial class ComposeSurface
     private Border _originalBand = null!;
     private ContentControl _originalHost = null!;
 
-    /// <summary>Whether a forwarded original is being carried as it arrived, for the harness.</summary>
+    /// <summary>Whether an original is being carried as it arrived, for the harness.</summary>
     internal bool CarriesOriginal => _original is not null;
 
     /// <summary>
@@ -118,13 +118,18 @@ public sealed partial class ComposeSurface
     }
 
     /// <summary>Takes an original to carry, and shows it.</summary>
-    private void ShowOriginal(QuotedOriginal original)
+    /// <param name="answering">
+    /// Whether the message answers the original rather than passing it on, which decides how
+    /// the room is shared to begin with.
+    /// </param>
+    private void ShowOriginal(QuotedOriginal original, bool answering = false)
     {
         _original = original;
 
-        // A third to the words and two to the original: a forward is mostly the thing forwarded,
-        // and the divider between them is the writer's to move.
-        _bodyRows.RowDefinitions = new RowDefinitions("*,5,2*");
+        // A forward is mostly the thing forwarded, so the words get a third and the original
+        // two; an answer is mostly the answer, so they share. Either way the divider between
+        // them is the writer's to move.
+        _bodyRows.RowDefinitions = new RowDefinitions(answering ? "*,5,*" : "*,5,2*");
         _bodyRows.RowDefinitions[0].MinHeight = 72;
         _bodyRows.RowDefinitions[2].MinHeight = 60;
         _originalBand.IsVisible = true;
@@ -229,7 +234,7 @@ public sealed partial class ComposeSurface
         }
 
         _dirty = true;
-        Log.Info("Compose: the forwarded original was moved into the editor.");
+        Log.Info("Compose: the original was moved into the editor.");
         Report("The original is part of the message now and can be changed.");
         RaiseEnablementChanged();
     }

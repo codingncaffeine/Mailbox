@@ -600,9 +600,9 @@ public sealed partial class ComposeSurface : UserControl
 
         if (message.HtmlBody is { Length: > 0 } stored && EmailHtml.Split(stored) is { } split)
         {
-            // A message saved with a forwarded original after it comes back as the two things it
-            // was written from: the composed part into the editor, the original beside it again.
-            // Loading the whole of it into the editor is what a forward used to do, and a draft
+            // A message saved with an original after it comes back as the two things it was
+            // written from: the composed part into the editor, the original beside it again.
+            // Loading the whole of it into the editor is what quoting used to do, and a draft
             // that was right when it was saved must not come back flattened.
             _body.LoadHtml(Mailbox.Rendering.MessageRenderer.RenderHtml(split.Composed, message).Html);
 
@@ -675,8 +675,8 @@ public sealed partial class ComposeSurface : UserControl
         var html = new StringBuilder("<p>&nbsp;</p><p>&nbsp;</p>");
         if (signature is { IsEmpty: false }) html.Append(signature.Html);
 
-        // A forwarded original the editor cannot hold stays out of it: it is shown under the
-        // editor and sent as it arrived. See QuotedOriginal.
+        // An original the editor cannot hold stays out of it: it is shown under the editor and
+        // sent as it arrived. See QuotedOriginal.
         var carried = _plainText ? null : draft.Original;
 
         if (_plainText || draft.QuotedHtml.Length == 0)
@@ -691,7 +691,7 @@ public sealed partial class ComposeSurface : UserControl
         _body.LoadHtml(html.ToString());
         _dirty = false;
 
-        if (carried is not null) ShowOriginal(carried);
+        if (carried is not null) ShowOriginal(carried, answering: kind != ReplyKind.Forward);
 
         // Which blocks are the signature's, so the From menu can swap it for another account's:
         // everything between the two blank lines and the quote. Counted by parsing the signature
@@ -3109,8 +3109,8 @@ public sealed partial class ComposeSurface : UserControl
             TextBody = _body.GetPlainText().Replace("\uFFFC", string.Empty, StringComparison.Ordinal),
         };
 
-        // A forwarded original carried beside the document: its words under the composed ones in
-        // the text half, its own markup after the composed markup in the other.
+        // An original carried beside the document: its words under the composed ones in the
+        // text half, its own markup after the composed markup in the other.
         var original = _plainText ? null : _original;
 
         if (original is { Text.Length: > 0 })

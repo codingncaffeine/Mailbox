@@ -92,6 +92,7 @@ public static partial class MessageRenderer
             Html = body,
             Stylesheets = [.. sanitizer.Stylesheets],
             Parts = [.. sanitizer.Referenced],
+            From = QuotedOriginal.SenderIn(body),
         };
     }
 

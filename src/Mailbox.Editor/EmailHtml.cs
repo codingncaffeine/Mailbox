@@ -63,11 +63,12 @@ public sealed record EmailHtmlOptions
     public Func<string, string?>? RequestedFamily { get; init; }
 
     /// <summary>
-    /// Markup that follows the composed message exactly as given — a forwarded original — or null.
+    /// Markup that follows the composed message exactly as given — the original of a reply or a
+    /// forward — or null.
     /// </summary>
     /// <remarks>
     /// Not the document's and not written by this class: the document model cannot hold a
-    /// message somebody else laid out, so one that is being passed on travels beside it. With
+    /// message somebody else laid out, so one that is being quoted travels beside it. With
     /// this set the face and size move off the body and on to a block around the composed part
     /// alone, so they describe what the writer wrote and leave the original looking like itself.
     /// </remarks>

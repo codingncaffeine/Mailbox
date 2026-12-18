@@ -469,8 +469,8 @@ public sealed partial class ReadingPaneBody : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Whether what this pane shows is a quotation inside a message being written — a forwarded
-    /// original under the editor — rather than a message being read.
+    /// Whether what this pane shows is a quotation inside a message being written — the original
+    /// under the editor of a reply or a forward — rather than a message being read.
     /// </summary>
     /// <remarks>
     /// Drawn through the same render, with the same rules about its pictures. What it leaves out

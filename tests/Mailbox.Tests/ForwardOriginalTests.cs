@@ -6,13 +6,14 @@ using MimeKit;
 namespace Mailbox.Tests;
 
 /// <summary>
-/// A forwarded HTML message goes on as the message it was.
+/// An HTML message that is forwarded or replied to is quoted as the message it was.
 /// </summary>
 /// <remarks>
-/// The fault these pin: a forward loaded its original into the compose editor, whose document
-/// holds paragraphs and simple tables, and what was sent on was what the editor had kept — every
-/// layout table a bordered grid, no pictures, no stylesheet. The original now travels beside the
-/// document, and each test here is one property of that which a recipient would see broken.
+/// The fault these pin: a forward or a reply loaded its original into the compose editor, whose
+/// document holds paragraphs and simple tables, and what was sent was what the editor had kept —
+/// every layout table a bordered grid, no pictures, no stylesheet. The original now travels
+/// beside the document, and each test here is one property of that which a recipient would see
+/// broken.
 /// </remarks>
 public class ForwardOriginalTests
 {
@@ -177,15 +178,25 @@ public class ForwardOriginalTests
 
     // ---- When nothing is carried -----------------------------------------------------------
 
-    /// <summary>A reply's quotation stays in the editor, where it is answered line by line.</summary>
-    [Fact]
-    public void AReplyStillQuotesInTheEditor()
+    /// <summary>A reply quotes the message as it looked, the same as a forward passes it on.</summary>
+    [Theory]
+    [InlineData(ReplyKind.Reply)]
+    [InlineData(ReplyKind.ReplyAll)]
+    public void AReplyCarriesItsOriginalTheSameWay(ReplyKind kind)
     {
-        var draft = Reply.Build(Original(), ReplyKind.Reply, new ReplyOptions());
+        var original = Reply.Build(Original(), kind, new ReplyOptions()).Original;
 
-        Assert.Null(draft.Original);
-        Assert.Contains("Holiday schedule", draft.QuotedHtml, StringComparison.Ordinal);
+        Assert.NotNull(original);
+        Assert.Contains("<table width=\"600\"", original.Html, StringComparison.Ordinal);
+        Assert.Contains("src=\"https://cdn.example/banner.png\"", original.Html, StringComparison.Ordinal);
+        Assert.Single(original.Parts);
+        Assert.Contains("<b>From:</b>", original.Header, StringComparison.Ordinal);
     }
+
+    /// <summary>A reply carries what the quotation draws, and still none of what was attached.</summary>
+    [Fact]
+    public void AReplyStillCarriesNoAttachments()
+        => Assert.Empty(Reply.Build(Original(), ReplyKind.Reply, new ReplyOptions()).Attachments);
 
     /// <summary>A text-only original loses nothing in the editor, so it stays editable there.</summary>
     [Fact]
@@ -320,6 +331,24 @@ public class ForwardOriginalTests
         Assert.Equal(Squashed(first), Squashed(second));
         Assert.Single(reopened.Parts);
     }
+
+    /// <summary>A stored quotation still says who it is from, for the reader's rule about that sender's pictures.</summary>
+    [Fact]
+    public void AStoredQuotationStillNamesItsSender()
+    {
+        var message = Original();
+        var split = EmailHtml.Split(Sent(Forward(message)))!;
+
+        var reopened = MessageRenderer.Quote(split.Trailing, message);
+
+        Assert.Equal("works@example.org", reopened.From.Mailboxes.Single().Address);
+        Assert.Equal("works@example.org", reopened.AsMessage().From.Mailboxes.Single().Address);
+    }
+
+    /// <summary>Markup with no header block of ours names nobody.</summary>
+    [Fact]
+    public void MarkupWithNoHeaderBlockNamesNoSender()
+        => Assert.Empty(QuotedOriginal.SenderIn("<p>From: somebody@example.com</p>"));
 
     /// <summary>The text half's quotation is found again after the composed words.</summary>
     [Fact]
