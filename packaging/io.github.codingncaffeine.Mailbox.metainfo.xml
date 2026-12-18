@@ -67,6 +67,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.7.4" date="2026-12-18">
+      <description>
+        <p>Forwarding or replying to a formatted message now keeps the message as it looked. Its layout, pictures and styles are shown under the editor while writing and are sent unchanged, where before they were reduced to bordered tables with no pictures. A draft saved this way opens the same way, and Edit Original moves the original into the editor when it needs changing.</p>
+      </description>
+    </release>
     <release version="0.7.3" date="2026-12-02">
       <description>
         <p>Mailbox no longer fails to start when the place its main window was left at is on no screen, as happens when monitors are rearranged or unplugged between runs. The window now opens centered on the screen at the size it was left.</p>
