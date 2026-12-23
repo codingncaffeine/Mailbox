@@ -112,6 +112,114 @@ public static class RecipientCompletion
         if (last.Length > 0) yield return last;
     }
 
+    /// <summary>
+    /// Where each entry sits on the line, blanks trimmed off both ends, and whether a separator
+    /// closes it. What the line draws its marks from: an entry is underlined where it stands, so
+    /// the text alone is not enough.
+    /// </summary>
+    public static IReadOnlyList<RecipientSpan> Spans(string? line, bool commasSeparate)
+    {
+        var text = line ?? string.Empty;
+        var spans = new List<RecipientSpan>();
+        var start = 0;
+
+        void Add(int from, int to, bool closed)
+        {
+            while (from < to && char.IsWhiteSpace(text[from])) from++;
+            while (to > from && char.IsWhiteSpace(text[to - 1])) to--;
+            if (to > from) spans.Add(new RecipientSpan(from, to - from, closed));
+        }
+
+        foreach (var boundary in SeparatorsIn(text, commasSeparate))
+        {
+            Add(start, boundary, closed: true);
+            start = boundary + 1;
+        }
+
+        Add(start, text.Length, closed: false);
+        return spans;
+    }
+
+    /// <summary>
+    /// How each entry on the line is to be marked: recognized as an address, not recognized, or
+    /// left alone because it is still being typed.
+    /// </summary>
+    /// <remarks>
+    /// The entry the caret is in gets no verdict until it is finished. Half an address is not a
+    /// mistake, and a line that scolds every keystroke until the last one is worse than one that
+    /// says nothing. Finished means a separator closes it or the field has been left; an address
+    /// that is closed stays marked even with the caret back inside it, because it still reads.
+    /// </remarks>
+    /// <param name="caret">Where the caret is, or a negative number when the field is not being typed in.</param>
+    public static IReadOnlyList<(RecipientSpan Span, RecipientMark Mark)> Marks(
+        string? line, int caret, bool commasSeparate, Func<string, bool> isAddress)
+    {
+        ArgumentNullException.ThrowIfNull(isAddress);
+
+        var text = line ?? string.Empty;
+        var marks = new List<(RecipientSpan, RecipientMark)>();
+
+        foreach (var span in Spans(text, commasSeparate))
+        {
+            var typing = caret >= span.Start && caret <= span.Start + span.Length;
+            var mark = isAddress(text.Substring(span.Start, span.Length))
+                ? typing && !span.Closed ? RecipientMark.None : RecipientMark.Recognized
+                : typing ? RecipientMark.None : RecipientMark.Unrecognized;
+
+            marks.Add((span, mark));
+        }
+
+        return marks;
+    }
+
+    /// <summary>
+    /// The entry that ends just behind the caret: the caret stands after its separator with
+    /// nothing but blanks between. What Backspace takes as one piece.
+    /// </summary>
+    /// <returns>The entry, or null when the caret is anywhere else.</returns>
+    public static RecipientSpan? EntryBehind(string? line, int caret, bool commasSeparate)
+    {
+        var text = line ?? string.Empty;
+        if (caret <= 0 || caret > text.Length) return null;
+
+        var at = caret;
+        while (at > 0 && char.IsWhiteSpace(text[at - 1])) at--;
+        if (at == 0) return null;
+
+        foreach (var span in Spans(text, commasSeparate))
+        {
+            if (!span.Closed) continue;
+
+            // The separator is the first thing after the entry that is not a blank.
+            var separator = span.Start + span.Length;
+            while (separator < text.Length && char.IsWhiteSpace(text[separator])) separator++;
+            if (separator == at - 1) return span;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The letters a recipient's disc carries: the first of the first and last words of the name,
+    /// or the first of the address when there is no name.
+    /// </summary>
+    public static string Initials(string? name, string? address)
+    {
+        var words = (name ?? string.Empty)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => char.IsLetterOrDigit(word[0]))
+            .ToList();
+
+        if (words.Count == 0)
+        {
+            var first = (address ?? string.Empty).FirstOrDefault(char.IsLetterOrDigit);
+            return first == default ? string.Empty : char.ToUpperInvariant(first).ToString();
+        }
+
+        var head = char.ToUpperInvariant(words[0][0]).ToString();
+        return words.Count == 1 ? head : head + char.ToUpperInvariant(words[^1][0]);
+    }
+
     /// <summary>The separator positions that really separate — outside quotes and angles.</summary>
     private static IEnumerable<int> SeparatorsIn(string text, bool commasSeparate)
     {
@@ -141,6 +249,22 @@ public static class RecipientCompletion
     }
 }
 
+/// <summary>An entry on a recipient line: where it starts, how long it is, and whether a separator closes it.</summary>
+public readonly record struct RecipientSpan(int Start, int Length, bool Closed);
+
+/// <summary>What a recipient line says about one of its entries.</summary>
+public enum RecipientMark
+{
+    /// <summary>Still being typed: nothing is drawn.</summary>
+    None,
+
+    /// <summary>Reads as an address: underlined.</summary>
+    Recognized,
+
+    /// <summary>Finished and not an address: marked as something the send will stop on.</summary>
+    Unrecognized,
+}
+
 /// <summary>
 /// One entry the Auto-Complete List offers, whichever list it came from: the addresses that have
 /// been written to before, and the address book.
@@ -154,7 +278,9 @@ public static class RecipientCompletion
 /// </remarks>
 /// <param name="Key">What the entry dedupes by — an address, or a group's own id.</param>
 /// <param name="Insert">What goes on the recipient line when it is chosen.</param>
-/// <param name="Detail">What the row says on its right: "Contact", "3 members", or nothing.</param>
+/// <param name="Detail">What kind of entry it is: "Contact", "3 members", or nothing.</param>
+/// <param name="CanForget">True for an address remembered from a message that was sent.</param>
+/// <param name="Known">True for somebody in the address book or a directory, who is drawn as a person.</param>
 public sealed record RecipientSuggestion(
     string Key,
     string DisplayName,
@@ -163,4 +289,5 @@ public sealed record RecipientSuggestion(
     string Detail = "",
     int Weight = 0,
     DateTimeOffset LastUsed = default,
-    bool CanForget = true);
+    bool CanForget = true,
+    bool Known = false);

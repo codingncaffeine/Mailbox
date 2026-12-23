@@ -49,6 +49,12 @@ public sealed partial class ComposeWindow
 
     public void PoseForget(string address) => _surface.PoseForget(address);
 
+    public IReadOnlyList<string> HarnessCompletionRows(int line) => _surface.HarnessCompletionRows(line);
+
+    public IReadOnlyList<string> HarnessMarks(int line) => _surface.HarnessMarks(line);
+
+    public void PoseLeaveRecipients() => _surface.PoseLeaveRecipients();
+
     public Task<long?> PoseSaveDraftAsync() => _surface.PoseSaveDraftAsync();
 
     public Task<byte[]?> HarnessBuildAsync() => _surface.HarnessBuildAsync();

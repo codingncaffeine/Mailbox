@@ -186,6 +186,48 @@ public sealed partial class ComposeSurface
             ? (_completions[line].IsOpen, _completions[line].Offered, _completions[line].Describe())
             : (false, 0, []);
 
+    /// <summary>What a line's list has drawn, row by row with the height each came out at.</summary>
+    public IReadOnlyList<string> HarnessCompletionRows(int line)
+        => line >= 0 && line < _completions.Count ? _completions[line].DescribeDrawn() : [];
+
+    /// <summary>
+    /// What a recipient line has marked, entry by entry: the verdict, the entry, and how many
+    /// strokes are drawn under it and how wide — a mark of no width is not one anybody sees.
+    /// </summary>
+    public IReadOnlyList<string> HarnessMarks(int line)
+    {
+        if (line < 0 || line >= _marks.Count) return [];
+
+        var box = line switch { 1 => _cc, 2 => _bcc, _ => _to };
+        var text = box.Text ?? string.Empty;
+        var drawn = _marks[line].Drawn();
+
+        return
+        [
+            .. _marks[line].Current().Select(m =>
+                $"{m.Mark} “{text.Substring(m.Span.Start, m.Span.Length)}”"),
+            $"{drawn.Count} stroke(s), {drawn.Sum(d => d.Right - d.Left):0}px",
+        ];
+    }
+
+    /// <summary>Whether a line's highlighted suggestion has a color to be highlighted in.</summary>
+    public bool HarnessCompletionLit(int line)
+        => line >= 0 && line < _completions.Count && _completions[line].HighlightIsDrawn;
+
+    /// <summary>Where a line's suggestion is on screen, for a test that clicks it.</summary>
+    public (TopLevel Surface, Avalonia.Point Middle)? HarnessCompletionPlace(int line, int index)
+        => line >= 0 && line < _completions.Count ? _completions[line].PlaceOf(index) : null;
+
+    /// <summary>What is selected on a recipient line, as the two ends of the selection.</summary>
+    public (int Start, int End) HarnessSelection(int line)
+    {
+        var box = line switch { 1 => _cc, 2 => _bcc, _ => _to };
+        return (Math.Min(box.SelectionStart, box.SelectionEnd), Math.Max(box.SelectionStart, box.SelectionEnd));
+    }
+
+    /// <summary>Leaves the recipient lines for the subject, as a writer tabbing on does.</summary>
+    public void PoseLeaveRecipients() => _subject.Focus();
+
     /// <summary>Types into Cc or Bcc as a person would, so their lists can be asked too.</summary>
     public void PoseTypingInto(int line, string text)
     {

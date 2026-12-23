@@ -139,7 +139,8 @@ public sealed class DirectorySuggestions
                     address,
                     Insert: name.Length > 0 ? $"{name} <{address}>" : address,
                     Detail: "Directory",
-                    CanForget: false));
+                    CanForget: false,
+                    Known: true));
             }
         }
 

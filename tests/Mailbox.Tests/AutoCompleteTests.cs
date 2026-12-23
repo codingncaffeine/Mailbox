@@ -205,4 +205,93 @@ public class AutoCompleteTests
         Assert.True(RecipientCompletion.WantsSuggestions("a"));
         Assert.True(RecipientCompletion.WantsSuggestions("alice@exam"));
     }
+
+    private static bool LooksLikeAnAddress(string entry) => entry.Contains('@') && !entry.Contains(' ') || entry.EndsWith('>');
+
+    [Fact]
+    public void EveryEntryHasItsPlaceOnTheLineAndKnowsWhetherItIsClosed()
+    {
+        const string line = "  a@example.com ;  B. Other <b@example.com>, c";
+
+        var spans = RecipientCompletion.Spans(line, commasSeparate: true);
+
+        Assert.Equal(3, spans.Count);
+        Assert.Equal("a@example.com", line.Substring(spans[0].Start, spans[0].Length));
+        Assert.Equal("B. Other <b@example.com>", line.Substring(spans[1].Start, spans[1].Length));
+        Assert.Equal("c", line.Substring(spans[2].Start, spans[2].Length));
+        Assert.True(spans[0].Closed);
+        Assert.True(spans[1].Closed);
+        Assert.False(spans[2].Closed);
+    }
+
+    [Fact]
+    public void AnAddressIsRecognizedOnceItIsClosedAndNotWhileItIsBeingTyped()
+    {
+        const string typing = "a@example.com";
+        Assert.Equal(
+            RecipientMark.None,
+            RecipientCompletion.Marks(typing, typing.Length, false, LooksLikeAnAddress).Single().Mark);
+
+        const string closed = "a@example.com; ";
+        Assert.Equal(
+            RecipientMark.Recognized,
+            RecipientCompletion.Marks(closed, closed.Length, false, LooksLikeAnAddress).Single().Mark);
+
+        // Back inside a closed address, it still reads, so it stays marked.
+        Assert.Equal(
+            RecipientMark.Recognized,
+            RecipientCompletion.Marks(closed, 3, false, LooksLikeAnAddress).Single().Mark);
+    }
+
+    [Fact]
+    public void LeavingTheFieldPassesAVerdictOnEverything()
+    {
+        var marks = RecipientCompletion.Marks("a@example.com; nobody here", -1, false, LooksLikeAnAddress);
+
+        Assert.Equal([RecipientMark.Recognized, RecipientMark.Unrecognized], marks.Select(m => m.Mark));
+    }
+
+    [Fact]
+    public void ANameIsNotMarkedWrongWhileTheCaretIsStillInIt()
+    {
+        const string line = "nobody here; a@example.com; ";
+
+        Assert.Equal(RecipientMark.None, RecipientCompletion.Marks(line, 4, false, LooksLikeAnAddress)[0].Mark);
+        Assert.Equal(
+            RecipientMark.Unrecognized,
+            RecipientCompletion.Marks(line, line.Length, false, LooksLikeAnAddress)[0].Mark);
+    }
+
+    [Fact]
+    public void TheEntryBehindTheCaretIsTheOneWhoseSeparatorTheCaretFollows()
+    {
+        const string line = "a@example.com; B. Other <b@example.com>;  ";
+
+        var behind = RecipientCompletion.EntryBehind(line, line.Length, commasSeparate: false);
+
+        Assert.NotNull(behind);
+        Assert.Equal("B. Other <b@example.com>", line.Substring(behind.Value.Start, behind.Value.Length));
+
+        // Right after the first separator, before its space.
+        var first = RecipientCompletion.EntryBehind(line, 14, commasSeparate: false);
+        Assert.Equal("a@example.com", line.Substring(first!.Value.Start, first.Value.Length));
+    }
+
+    [Theory]
+    [InlineData("a@example.com; b", 16)] // typing the next entry
+    [InlineData("a@example.com; b", 5)] // inside the first
+    [InlineData("a@example.com", 13)] // nothing closes it
+    [InlineData("", 0)]
+    public void ThereIsNoEntryBehindACaretAnywhereElse(string line, int caret)
+        => Assert.Null(RecipientCompletion.EntryBehind(line, caret, commasSeparate: false));
+
+    [Theory]
+    [InlineData("Alice Chen", "alice@example.com", "AC")]
+    [InlineData("Priya", "priya@example.net", "P")]
+    [InlineData("Mary Jane van Dyke", "m@example.com", "MD")]
+    [InlineData("", "frontdesk@example.com", "F")]
+    [InlineData("(Sales) Team", "sales@example.com", "T")]
+    [InlineData("", "", "")]
+    public void ADiscCarriesTheFirstAndLastInitialOrTheAddressesFirstLetter(string name, string address, string expected)
+        => Assert.Equal(expected, RecipientCompletion.Initials(name, address));
 }

@@ -42,8 +42,20 @@ public static class HeadlessApp
                 _startupFailure);
         }
 
-        return _dispatcher!.Invoke(work, DispatcherPriority.Normal);
+        // Already there: a body that asks again from inside itself runs where it stands.
+        if (_dispatcher!.CheckAccess()) return work();
+
+        // One body at a time. Test classes run side by side and all of them queue here; a body
+        // that lets the dispatcher catch up — to see what a keystroke led to — would otherwise
+        // run the next class's body in the middle of its own, and lose the keyboard focus to
+        // whatever window that one opened.
+        lock (OneBody)
+        {
+            return _dispatcher.Invoke(work, DispatcherPriority.Normal);
+        }
     }
+
+    private static readonly object OneBody = new();
 
     /// <summary>Runs <paramref name="work"/> on the UI thread.</summary>
     public static void OnUiThread(Action work) => OnUiThread(() => { work(); return true; });

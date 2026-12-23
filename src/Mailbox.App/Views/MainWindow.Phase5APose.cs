@@ -175,6 +175,29 @@ public partial class MainWindow
             var (open, offered, entries) = compose.HarnessCompletion(line);
             Log.Info($"Harness: auto-complete on {which} for “{typed}”: open={open}, offered={offered}");
             foreach (var entry in entries) Log.Info($"Harness:   offers {entry}");
+
+            // Read after a layout pass: the rows have no height until they have been measured,
+            // and a list of rows with no height is what "open, offered 4" once described.
+            await Task.Delay(300);
+            foreach (var row in compose.HarnessCompletionRows(line)) Log.Info($"Harness:   draws {row}");
+        }
+
+        // "leave" tabs on to the subject, which is when a line looks its names up and marks what
+        // it could not read; "marks" reads all three lines back.
+        if (Environment.GetEnvironmentVariable("MAILBOX_COMPOSE_MARKS") is { Length: > 0 } marks)
+        {
+            if (marks.Contains("leave", StringComparison.OrdinalIgnoreCase)) compose.PoseLeaveRecipients();
+            await Task.Delay(300);
+
+            foreach (var (name, line) in new[] { ("To", 0), ("Cc", 1), ("Bcc", 2) })
+            {
+                var fields = compose.Surface.HarnessFields;
+                var text = line switch { 1 => fields.Cc, 2 => fields.Bcc, _ => fields.To };
+                if (text.Length == 0) continue;
+
+                Log.Info($"Harness: {name} reads “{text}”");
+                foreach (var mark in compose.HarnessMarks(line)) Log.Info($"Harness:   {mark}");
+            }
         }
 
         if (run is { Length: > 0 })

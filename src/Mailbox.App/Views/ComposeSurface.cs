@@ -416,19 +416,6 @@ public sealed partial class ComposeSurface : UserControl
             e.Handled = true;
         });
 
-        // The Auto-Complete List under each recipient line. The list is per account file and
-        // the window can send from any account, so what is offered is the union, weighted by
-        // use across the lot; forgetting an entry forgets it everywhere.
-        foreach (var field in new[] { _to, _cc, _bcc })
-        {
-            _completions.Add(RecipientAutocomplete.Attach(
-                field,
-                SuggestRecipients,
-                ForgetRecipient,
-                () => App.MailOptions.UseAutoCompleteList,
-                () => App.MailOptions.CommasSeparateRecipients));
-        }
-
         // The signature this account signs new mail with, if it has chosen one. After the tree
         // is built, because it goes into the document and the document is part of that tree.
         InsertDefaultSignature();
@@ -1246,13 +1233,40 @@ public sealed partial class ComposeSurface : UserControl
             Bind(plain, TextBlock.ForegroundProperty, "compose.header.text.brush");
         }
 
+        // A recipient line marks its own entries — underlined where one reads as an address — on
+        // a layer over the text box, which stays the plain box everything else reads.
+        Control written = field;
+        if (opensAddressBook && field is TextBox recipients)
+        {
+            var marks = RecipientMarks.Attach(
+                recipients,
+                IsAddress,
+                ResolveName,
+                () => App.MailOptions.AutomaticNameChecking,
+                () => App.MailOptions.CommasSeparateRecipients);
+            _marks.Add(marks);
+
+            // And the Auto-Complete List under it. The list is per account file and the window
+            // can send from any account, so what is offered is the union, weighted by use
+            // across the lot; forgetting an entry forgets it everywhere.
+            var completion = RecipientAutocomplete.Attach(
+                recipients,
+                SuggestRecipients,
+                ForgetRecipient,
+                () => App.MailOptions.UseAutoCompleteList,
+                () => App.MailOptions.CommasSeparateRecipients);
+            _completions.Add(completion);
+
+            written = new Panel { Children = { field, marks, completion.Host } };
+        }
+
         // Fills the row rather than sitting 36px of it, so the rule is the row's own bottom edge
         // and the text centres against the same 40px the button does. The reference leaves 14px
         // between the bottom of an address and the rule under it; centring in the full pitch is
         // what produces that, and it goes on producing it at another type size.
         var underlined = new Border
         {
-            Child = field,
+            Child = written,
             Margin = new Thickness(FieldInset, 0, 0, 0),
             BorderThickness = new Thickness(0, 0, 0, 1),
         };
@@ -1304,6 +1318,9 @@ public sealed partial class ComposeSurface : UserControl
     }
 
     private readonly List<RecipientAutocomplete> _completions = [];
+
+    /// <summary>The marks over To, Cc and Bcc, in that order.</summary>
+    private readonly List<RecipientMarks> _marks = [];
 
     /// <summary>
     /// Re-asks whichever completion list is open, for an answer that arrived after it was drawn.
@@ -1367,6 +1384,7 @@ public sealed partial class ComposeSurface : UserControl
                 {
                     DisplayName = seen.DisplayName.Length > 0 ? seen.DisplayName : suggestion.DisplayName,
                     Detail = suggestion.Detail,
+                    Known = true,
                 };
                 continue;
             }
@@ -1383,6 +1401,42 @@ public sealed partial class ComposeSurface : UserControl
                 .ThenBy(e => e.Address, StringComparer.OrdinalIgnoreCase)
                 .Take(8),
         ];
+    }
+
+    /// <summary>
+    /// The one recipient a typed name can mean, as it goes on the line: an address written to
+    /// before or somebody in the address book. Null when nobody answers to it, or more than one.
+    /// </summary>
+    /// <remarks>
+    /// The directories are not asked. They answer in their own time, and a name is looked up at
+    /// the moment its entry is closed; Check Names and the list under the line are where a
+    /// directory's answer arrives.
+    /// </remarks>
+    private string? ResolveName(string typed)
+    {
+        var found = new Dictionary<string, RecipientSuggestion>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var account in _accounts?.All ?? [])
+        {
+            foreach (var entry in account.Mail.SuggestRecipients(typed, limit: 4))
+            {
+                if (!found.TryGetValue(entry.Address, out var seen) || seen.DisplayName.Length == 0)
+                {
+                    found[entry.Address] = new RecipientSuggestion(
+                        entry.Address, entry.DisplayName, entry.Address, entry.Formatted);
+                }
+            }
+        }
+
+        foreach (var suggestion in _contacts is { } book ? ContactSuggestions.For(book, typed, limit: 4) : [])
+        {
+            if (!found.TryGetValue(suggestion.Key, out var seen) || seen.DisplayName.Length == 0)
+            {
+                found[suggestion.Key] = suggestion;
+            }
+        }
+
+        return found.Count == 1 ? found.Values.First().Insert : null;
     }
 
     private void ForgetRecipient(string address)

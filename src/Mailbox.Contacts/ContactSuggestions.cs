@@ -44,7 +44,8 @@ public static class ContactSuggestions
                     address,
                     Insert: name.Length > 0 ? $"{name} <{address}>" : address,
                     Detail: "Contact",
-                    CanForget: false));
+                    CanForget: false,
+                    Known: true));
             }
         }
 
@@ -89,6 +90,7 @@ public static class ContactSuggestions
             Detail: addresses.Count == 1
                 ? "1 member"
                 : $"{addresses.Count.ToString(CultureInfo.CurrentCulture)} members",
-            CanForget: false);
+            CanForget: false,
+            Known: true);
     }
 }
